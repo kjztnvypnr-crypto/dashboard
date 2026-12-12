@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>My dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" rel="stylesheet">
+<style>
+#gate{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#FAF9F5;font-family:Inter,system-ui,sans-serif;color:#2b2a27;z-index:2000}
+#gate form{width:min(360px,88vw);display:flex;flex-direction:column;gap:12px}
+#gate h1{font-family:Newsreader,Georgia,serif;font-weight:500;font-size:32px;margin:0 0 4px}
+#gate p{margin:0;color:#6b6a65;font-size:14px;line-height:1.5;min-height:21px}
+#gate input{font:inherit;padding:10px 12px;border:1px solid #E3DFD4;background:#fff;outline:none}
+#gate input:focus{border-color:#6B8A5C}
+#gate button{font:inherit;font-weight:500;padding:10px 12px;border:0;background:#6B8A5C;color:#fff;cursor:pointer}
+#gate button.link{background:none;color:#6B8A5C;padding:0;text-align:left;font-weight:400;font-size:13px}
+#gate [hidden]{display:none}
+</style>
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="shim.js"></script>
+</head><body>
+<div id="gate"><form id="gf"><h1>My dashboard</h1><p id="gm">Loading…</p>
+<input type="email" id="ge" placeholder="Your email" autocomplete="email" hidden>
+<button id="gb" hidden>Email me a sign-in link</button>
+<button type="button" class="link" id="go" hidden>Sign out</button></form></div>
+<script>
+(async()=>{
+const $=s=>document.querySelector(s),msg=t=>$('#gm').textContent=t;
+const C=window.DASH_CONFIG||{};
+if(!C.url||!C.anonKey||!window.supabase){msg('This site is not connected to its database yet.');return}
+const sb=supabase.createClient(C.url,C.anonKey,{auth:{persistSession:true,detectSessionInUrl:true}});
+$('#go').onclick=async()=>{await sb.auth.signOut();location.reload()};
+$('#gf').onsubmit=async e=>{e.preventDefault();const em=$('#ge').value.trim();if(!em)return;$('#gb').disabled=true;msg('Sending…');
+ const {error}=await sb.auth.signInWithOtp({email:em,options:{emailRedirectTo:location.origin+location.pathname}});
+ $('#gb').disabled=false;msg(error?('Could not send: '+error.message):'Check your inbox and open the link.')};
+let {data:{session}}=await sb.auth.getSession();
+if(!session){msg('Sign in with your email.');$('#ge').hidden=false;$('#gb').hidden=false;
+ session=await new Promise(res=>sb.auth.onAuthStateChange((_e,s)=>{if(s)res(s)}))}
+$('#ge').hidden=true;$('#gb').hidden=true;msg('Opening…');
+history.replaceState(null,'',location.pathname);
+const {data:kr,error:ke}=await sb.from('docs').select('data').eq('owner',session.user.id).eq('path','meta/sitekey').maybeSingle();
+if(ke||!kr){msg(ke?('Could not reach your data: '+ke.message):'This account does not have access to this dashboard.');$('#go').hidden=false;return}
+const b64=s=>Uint8Array.from(atob(s.trim()),c=>c.charCodeAt(0));
+const key=await crypto.subtle.importKey('raw',b64(kr.data.k),'AES-GCM',false,['decrypt']);
+const open=async f=>{const r=await fetch(f+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error(f);const b=b64(await r.text());
+ return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},key,b.slice(12)))};
+let app,seed;try{[app,seed]=await Promise.all([open('app.enc'),open('seed.enc')])}catch(e){msg('Could not open the dashboard. Reload to try again.');$('#go').hidden=false;return}
+window.__dashSB=sb;window.__dashUID=session.user.id;
+const F=window.fetch.bind(window);
+window.fetch=(u,o)=>String(u).replace(/^\.?\//,'')==='seed.json'?Promise.resolve(new Response(seed,{headers:{'Content-Type':'application/json'}})):F(u,o);
+try{sessionStorage.setItem('ir-un','1')}catch(_){}
+const d=new DOMParser().parseFromString(app,'text/html');
+const run=s=>{const n=document.createElement('script');for(const a of s.attributes)n.setAttribute(a.name,a.value);n.textContent=s.textContent;return n};
+for(const n of [...d.head.childNodes]){if(n.nodeName==='SCRIPT')document.head.appendChild(run(n));else if(n.nodeName==='STYLE'||n.nodeName==='LINK')document.head.appendChild(document.importNode(n,true))}
+const scripts=[];
+for(const n of [...d.body.childNodes]){if(n.nodeName==='SCRIPT')scripts.push(n);else document.body.appendChild(document.importNode(n,true))}
+$('#gate').remove();
+for(const s of scripts)document.body.appendChild(run(s));
+})();
+</script>
+</body></html>
